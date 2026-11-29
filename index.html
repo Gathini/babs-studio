@@ -173,6 +173,7 @@ label.btn{position:relative;overflow:hidden}
 .fontchips button{border:1px solid var(--line);background:var(--card);border-radius:12px;padding:8px 12px;font-size:19px;line-height:1.1}
 .fontchips button[aria-pressed="true"]{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset}
 .fontchips small{display:block;font:500 11px/1.2 'DM Sans',sans-serif;color:var(--muted,#6b6a85);margin-top:3px}
+.vwr{position:fixed;inset:0;z-index:80;background:#16142e;color:#fff;display:flex;flex-direction:column;overflow:auto;padding:12px 12px calc(20px + env(safe-area-inset-bottom,0px))}.vbar{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}.vmain{display:flex;align-items:center;gap:6px;min-height:58vh}.vimg{flex:1;display:flex;justify-content:center;align-items:center;min-width:0}.vimg img{max-width:100%;max-height:70vh;background:#fff;border-radius:6px;box-shadow:0 8px 30px rgba(0,0,0,.45)}.vnav{font-size:30px;line-height:1;padding:8px 12px}.vrow{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0;align-items:center}.vwr .btn:not(.primary){color:#1E1B3A;background:#fff}.vwr .btn.danger{color:#c0392b}.vwr .btn[disabled]{opacity:.35}.vwr h4{margin:12px 0 4px}.vwr .f{color:#fff}.vwr .strip .ph-card{background:#fff;color:#1E1B3A}
 .mlist{display:flex;flex-direction:column;gap:10px;margin:10px 0}.mrow{display:flex;gap:10px;align-items:center}.mth{width:64px;height:76px;flex:none;border:1px solid var(--line,#e4e3f0);border-radius:8px;background:#fff;display:flex;align-items:center;justify-content:center;overflow:hidden}.mth img{max-width:100%;max-height:100%;object-fit:contain}.mx{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}.mx select{max-width:100%}
 .stl{font-size:12px;font-weight:700;margin:6px 0 4px}.stl.good{color:#14865f}.stl.bad{color:#c0392b}.stl.muted{color:var(--muted,#6b6a85);font-weight:500}
 .cropwrap canvas{width:100%;max-width:380px;height:auto;border-radius:10px;border:1px solid var(--line);display:block}
@@ -230,8 +231,8 @@ function saveSettings(){S.settings.updatedAt=new Date().toISOString();Store.put(
 function getClient(id){return S.clients.find(c=>c.id===id)||null}
 function newClient(o){return Object.assign({id:uid(),name:'New client',phone:'',email:'',notes:'',title:'',subtitle:'',price:S.settings.price,status:'pending',createdAt:new Date().toISOString(),paidAt:null,
   depositAmount:Math.round((+S.settings.price||0)*(+S.settings.depositPct||50)/100),depositPaidAt:null,depositCode:'',finalCode:'',
-  photos:[],pages:[],coverColor:COVERS[0],coverPageId:null,fit:'contain',margin:10,trim:true,border:false,gift:true,back:true,example:false,titleFont:'Bricolage Grotesque',titlePos:'top',titleScale:1,titleColor:'auto',thanks:'',coverBorder:false,subScale:1},o||{})}
-function migrate(c){return Object.assign({email:'',depositAmount:Math.round((+c.price||2500)*.5),depositPaidAt:null,depositCode:'',finalCode:'',border:false,titleFont:'Bricolage Grotesque',titlePos:'top',titleScale:1,titleColor:'auto',thanks:'',coverBorder:false,subScale:1},c)}
+  photos:[],pages:[],versions:[],coverColor:COVERS[0],coverPageId:null,fit:'contain',margin:10,trim:true,border:false,gift:true,back:true,example:false,titleFont:'Bricolage Grotesque',titlePos:'top',titleScale:1,titleColor:'auto',thanks:'',coverBorder:false,subScale:1},o||{})}
+function migrate(c){return Object.assign({versions:[],email:'',depositAmount:Math.round((+c.price||2500)*.5),depositPaidAt:null,depositCode:'',finalCode:'',border:false,titleFont:'Bricolage Grotesque',titlePos:'top',titleScale:1,titleColor:'auto',thanks:'',coverBorder:false,subScale:1},c)}
 
 /* ---------- images ---------- */
 const imgCache=new Map();
@@ -497,6 +498,19 @@ function viewClientDetail(c){
     <p class="muted small">Books made in this studio have a cover, a gift page and a back cover. Those are rebuilt for you, so they are skipped by default. Set both to 0 to keep every page.</p></div>
   <div class="row"><button class="btn danger" data-act="del-client" data-id="${c.id}">Delete this folder</button></div>`}
 
+
+function viewerHtml(c){
+  if(!S.viewPage)return '';const i=c.pages.findIndex(p=>p.id===S.viewPage);if(i<0){S.viewPage=null;return ''}
+  const n=c.pages.length,p=c.pages[i],ph=p.from&&c.photos.find(h=>h.id===p.from),vs=ph?(c.versions||[]).filter(v=>v.from===p.from):[];
+  return `<div class="vwr" role="dialog" aria-modal="true" aria-label="Page preview"><div class="vbar"><b>Page ${i+1} of ${n}</b><button class="btn small" data-act="view-close">Close</button></div>
+  <div class="vmain"><button class="btn vnav" data-act="view-prev" ${i===0?'disabled':''} aria-label="Previous page">‹</button>
+    <div class="vimg">${S.viewOrig&&ph?`<img alt="Original photo" src="${ph.src}">`:`<img alt="Page ${i+1}" data-big="${p.id}" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==">`}</div>
+    <button class="btn vnav" data-act="view-next" ${i===n-1?'disabled':''} aria-label="Next page">›</button></div>
+  <div class="vrow">${ph?`<button class="btn small" data-act="view-orig">${S.viewOrig?'Show the drawing':'Show the original photo'}</button><button class="btn small primary" data-act="ai-redo" data-id="${p.id}" ${S.busy||S.inClaude?'disabled':''}>${S.busy?'Working…':'Redraw this page'}</button>`:''}
+    ${downloads?`<button class="btn small" data-act="dl-page" data-id="${p.id}">Save picture</button>`:''}${p.matchScore!=null?`<span class="small">${Math.round(p.matchScore)}% match</span>`:''}</div>
+  ${ph?'':`<label class="f">Which photo is this page from? <span class="muted small">Choose it to match and redraw the page.</span><select data-mpick="${p.id}"><option value="">Choose a photo</option>${c.photos.map((h,k)=>`<option value="${h.id}">Photo ${k+1}</option>`).join('')}</select></label>`}
+  ${vs.length?`<h4>Older versions kept (${vs.length})</h4><p class="small" style="opacity:.8">When you redraw, the old drawing is kept here. Pressing Use this one swaps it with the current page, and the current one is kept.</p><div class="strip">${vs.map(v=>`<div class="ph-card"><img alt="Older version" src="${v.src}"><button class="btn small" data-act="ver-use" data-id="${v.id}">Use this one</button><button class="btn small danger" data-act="ver-del" data-id="${v.id}">Delete</button></div>`).join('')}</div>`:''}
+  </div>`}
 function viewStudio(){
   if(!S.clients.length)return `<section class="head"><div><p class="eyebrow">Studio</p><h1>Studio</h1></div></section><div class="empty"><h2>No client folders yet</h2><p class="muted">Create a folder first, then come back to build the book.</p><button class="btn primary" data-act="new-client">+ New client folder</button></div>`;
   let c=getClient(S.studioId);if(!c){c=S.clients[0];S.studioId=c.id}
@@ -505,7 +519,7 @@ function viewStudio(){
   <section class="head"><div><p class="eyebrow">Studio</p><h1>${esc(c.title||c.name+"'s book")}</h1></div>
     <label class="f" style="min-width:220px">Working on<select id="studioClient">${S.clients.map(x=>`<option value="${x.id}" ${x.id===c.id?'selected':''}>${esc(x.name)}${x.example?' (example)':''}</option>`).join('')}</select></label></section>
   <div class="seg" role="group" aria-label="Studio steps" style="align-self:flex-start">${tabs.map(([k,l])=>`<button data-tab="${k}" aria-pressed="${S.tab===k}">${l}</button>`).join('')}</div>
-  ${S.tab==='pages'?studioPages(c):S.tab==='book'?studioBook(c):studioExport(c)}`}
+  ${S.tab==='pages'?studioPages(c):S.tab==='book'?studioBook(c):studioExport(c)}${S.tab==='pages'?viewerHtml(c):''}`}
 
 function aiRemaining(c){return c.photos.filter(p=>!p.failed&&!c.pages.some(g=>g.from===p.id))}
 function cropPanel(c){
@@ -582,8 +596,8 @@ function studioPages(c){
       <label class="f" style="min-width:170px">Margin <span class="muted" id="marginVal">${c.margin} mm</span><input type="range" id="margin" min="4" max="20" value="${c.margin}"></label></div>
     ${c.pages.length?`<div class="row"><button class="btn" data-act="dl-zip" ${downloads?'':'disabled'}>Download all pages as pictures (ZIP)</button><span class="muted small">Or press ⬇ under a page to save just that one.</span></div>`:''}
     <p class="muted small">Every page is placed on its own A4 sheet with the same margin, so drawings come out a similar size. Drag a page, or use the arrows, to change the order.</p>
-    ${c.pages.length?`<div class="pages" id="pagesGrid">${c.pages.map((p,i)=>`<div class="pg" draggable="true" data-pid="${p.id}"><div class="a4"><img alt="Page ${i+1}" data-prev="${p.id}" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=="><span class="n">${i+1}</span></div>
-      <div class="bt"><button class="btn small" data-act="mv" data-dir="-1" data-id="${p.id}" aria-label="Move earlier" ${i===0?'disabled':''}>←</button><button class="btn small" data-act="mv" data-dir="1" data-id="${p.id}" aria-label="Move later" ${i===c.pages.length-1?'disabled':''}>→</button>${p.origin==='ai'&&p.from?`<button class="btn small" data-act="ai-redo" data-id="${p.id}" aria-label="Redo this page with AI" ${S.busy?'disabled':''}>↻</button>`:''}<button class="btn small" data-act="dl-page" data-id="${p.id}" aria-label="Save this page as a picture" ${downloads?'':'disabled'}>⬇</button><button class="btn small danger" data-act="del-page" data-id="${p.id}" aria-label="Remove page">✕</button></div></div>`).join('')}</div>`:
+    ${c.pages.length?`<div class="pages" id="pagesGrid">${c.pages.map((p,i)=>`<div class="pg" draggable="true" data-pid="${p.id}"><div class="a4" data-act="view-page" data-id="${p.id}" style="cursor:zoom-in" role="button" aria-label="Preview page ${i+1}"><img alt="Page ${i+1}" data-prev="${p.id}" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=="><span class="n">${i+1}</span></div>
+      <div class="bt"><button class="btn small" data-act="mv" data-dir="-1" data-id="${p.id}" aria-label="Move earlier" ${i===0?'disabled':''}>←</button><button class="btn small" data-act="mv" data-dir="1" data-id="${p.id}" aria-label="Move later" ${i===c.pages.length-1?'disabled':''}>→</button>${p.from&&c.photos.some(h=>h.id===p.from)?`<button class="btn small" data-act="ai-redo" data-id="${p.id}" aria-label="Redo this page with AI" ${S.busy?'disabled':''}>↻</button>`:''}<button class="btn small" data-act="dl-page" data-id="${p.id}" aria-label="Save this page as a picture" ${downloads?'':'disabled'}>⬇</button><button class="btn small danger" data-act="del-page" data-id="${p.id}" aria-label="Remove page">✕</button></div></div>`).join('')}</div>`:
       `<div class="empty"><h3>No pages yet</h3><p class="muted">Make outlines from the photos above, or add finished colouring pages.</p></div>`}</div>`}
 
 function studioBook(c){
@@ -764,7 +778,7 @@ const Cloud={user:null,db:null,auth:null,ready:false,timers:{},busy:{},first:tru
   err(e){const c=e&&e.code||'';if(/permission/.test(c))return 'Firebase refused. Check the Firestore rules (see the steps below).';if(/unavailable|network/.test(c))return 'offline, will retry.';return (e&&e.message)||String(e)},
   queue(c,now){if(!this.user||!this.db||c.example)return;clearTimeout(this.timers[c.id]);this.timers[c.id]=setTimeout(()=>this.push(c),now?100:2500)},
   async push(c){if(!this.user||this.busy[c.id]){if(this.busy[c.id])this.queue(c);return}this.busy[c.id]=1;
-    try{this.msg('Saving to the cloud…');const col=this.uref().collection('clients').doc(c.id);const fp=Object.assign({},c.cloudFp||{});const items=[...c.photos.map(p=>['photo',p]),...c.pages.map(p=>['page',p])];const keep={};
+    try{this.msg('Saving to the cloud…');const col=this.uref().collection('clients').doc(c.id);const fp=Object.assign({},c.cloudFp||{});const items=[...c.photos.map(p=>['photo',p]),...c.pages.map(p=>['page',p]),...(c.versions||[]).map(p=>['ver',p])];const keep={};
       for(const [kind,p] of items){const f=p.src.length;keep[p.id]=f;if(fp[p.id]!==f){const data=await fitSrc(p.src);await col.collection('imgs').doc(p.id).set({data,kind});fp[p.id]=f}}
       for(const id of Object.keys(fp)){if(!(id in keep)){try{await col.collection('imgs').doc(id).delete()}catch(e){}delete fp[id]}}
       c.cloudFp=fp;const slim=JSON.parse(JSON.stringify(c,(k,v)=>(k==='src'||k==='cloudFp'||k==='drive')?undefined:v));
@@ -773,9 +787,9 @@ const Cloud={user:null,db:null,auth:null,ready:false,timers:{},busy:{},first:tru
   async pullOne(id,r){const local=getClient(id);
     if(r.deleted){if(local&&(local.updatedAt||'')<=(r.ts||'~')){Store.del('clients',id);S.clients=S.clients.filter(x=>x.id!==id);if(S.openId===id)S.openId=null;if(S.studioId===id)S.studioId=null;render()}return}
     if(local&&(local.updatedAt||'')>=(r.ts||''))return;
-    const c=migrate(JSON.parse(r.json));const col=this.uref().collection('clients').doc(id);const have={};if(local){local.photos.concat(local.pages).forEach(p=>{if(p.src)have[p.id]=p})}
-    for(const arr of [c.photos,c.pages]){for(const p of arr){const h=have[p.id];if(h&&r.fp&&local.cloudFp&&local.cloudFp[p.id]===r.fp[p.id]){p.src=h.src}else{const d=await col.collection('imgs').doc(p.id).get();p.src=d.exists?d.data().data:''}}}
-    c.pages=c.pages.filter(p=>p.src);c.photos=c.photos.filter(p=>p.src);c.cloudFp=r.fp||{};c.updatedAt=r.ts;
+    const c=migrate(JSON.parse(r.json));const col=this.uref().collection('clients').doc(id);const have={};if(local){local.photos.concat(local.pages,local.versions||[]).forEach(p=>{if(p.src)have[p.id]=p})}
+    if(!c.versions)c.versions=[];for(const arr of [c.photos,c.pages,c.versions]){for(const p of arr){const h=have[p.id];if(h&&r.fp&&local.cloudFp&&local.cloudFp[p.id]===r.fp[p.id]){p.src=h.src}else{const d=await col.collection('imgs').doc(p.id).get();p.src=d.exists?d.data().data:''}}}
+    c.pages=c.pages.filter(p=>p.src);c.photos=c.photos.filter(p=>p.src);c.versions=c.versions.filter(p=>p.src);c.cloudFp=r.fp||{};c.updatedAt=r.ts;
     await Store.put('clients',c);const i=S.clients.findIndex(x=>x.id===id);if(i>=0)S.clients[i]=c;else S.clients.unshift(c);S.examples=S.clients.some(x=>x.example);
     const ae=document.activeElement;if(!(ae&&/INPUT|TEXTAREA|SELECT/.test(ae.tagName)))render();else toast('Updated from your other device. Refresh when you finish typing.')},
   async remove(c){if(!this.user||!this.db||c.example)return;try{const col=this.uref().collection('clients').doc(c.id);for(const id of Object.keys(c.cloudFp||{})){try{await col.collection('imgs').doc(id).delete()}catch(e){}}await col.set({deleted:true,ts:new Date().toISOString(),json:'',fp:{}})}catch(e){}},
@@ -794,6 +808,7 @@ async function hydrate(){
   if(S.view==='studio'&&c){
     if(S.tab==='pages'){for(const im of $$('img[data-prev]')){const p=c.pages.find(x=>x.id===im.dataset.prev);if(!p)continue;
       try{const cv=await renderPage(p,320,c.fit,c.margin,c.trim,c.border);if(im.isConnected)im.src=cv.toDataURL('image/jpeg',.85)}catch(e){}}}
+    {const big=$('img[data-big]');if(big){const p=c.pages.find(x=>x.id===big.dataset.big);if(p)try{const cv=await renderPage(p,1000,c.fit,c.margin,c.trim,c.border);if(big.isConnected)big.src=cv.toDataURL('image/jpeg',.9)}catch(e){}}}
     if(S.tab==='pages'&&S.crop)drawCrop();
     if(S.tab==='book')drawBookPreviews(c)}
   if(S.view==='settings')drawGiftPreview()}
@@ -890,13 +905,15 @@ async function wakeOn(){try{if(navigator.wakeLock&&!wakeLock){wakeLock=await nav
 function wakeOff(){try{if(wakeLock)wakeLock.release()}catch(e){}wakeLock=null}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&S.busy&&S.ai)wakeOn()});
 async function aiRedrawRetry(src){for(let t=0;;t++){try{return await aiRedraw(src)}catch(e){const rate=e&&e.status===429&&!/quota|billing|credit/i.test(e.msg||'');if(rate&&t<4){await sleep(12000*(t+1));continue}throw e}}}
+function keepOld(c,pg,fromId){if(!pg||!pg.src)return;const f=fromId||pg.from||null;c.versions=c.versions||[];c.versions.push({id:uid(),src:pg.src,from:f,at:new Date().toISOString()});
+  const mine=c.versions.filter(v=>v.from===f);while(mine.length>4){const o=mine.shift();c.versions=c.versions.filter(v=>v!==o)}}
 async function aiRun(c,ids,redoPage){
   if(!aiGet('key')){toast('Add your OpenAI key in Settings first.');go('settings');return}
   S.busy=true;S.aiMsg='';S.ai={done:0,total:ids.length,active:0};render();wakeOn();let n=0,bad=0,err='';const added=[];const CONC=redoPage||ids.length<2?1:3;let next=0;
   const work=async()=>{while(!err){const k=next++;if(k>=ids.length)return;const id=ids[k];const p=c.photos.find(x=>x.id===id);if(!p){S.ai.done++;continue}
     try{const src=await aiRedrawRetry(p.src);
-      if(redoPage){const pg=c.pages.find(x=>x.id===redoPage);if(pg){const old=pg.id;pg.id=uid();pg.src=src;pg.origin='ai';if(c.coverPageId===old)c.coverPageId=pg.id}}
-      else{const ex=c.pages.find(g=>g.from===id);if(ex){const old=ex.id;ex.id=uid();ex.src=src;if(c.coverPageId===old)c.coverPageId=ex.id}else{const np={id:uid(),src,origin:'ai',from:id};c.pages.push(np);added.push({np,k})}}
+      if(redoPage){const pg=c.pages.find(x=>x.id===redoPage);if(pg){keepOld(c,pg,id);const old=pg.id;pg.id=uid();pg.src=src;pg.origin='ai';pg.from=id;delete pg.matchScore;delete pg.matchNote;if(c.coverPageId===old)c.coverPageId=pg.id;if(S.viewPage===old)S.viewPage=pg.id}}
+      else{const ex=c.pages.find(g=>g.from===id);if(ex){keepOld(c,ex,id);const old=ex.id;ex.id=uid();ex.src=src;ex.origin='ai';delete ex.matchScore;delete ex.matchNote;if(c.coverPageId===old)c.coverPageId=ex.id;if(S.viewPage===old)S.viewPage=ex.id}else{const np={id:uid(),src,origin:'ai',from:id};c.pages.push(np);added.push({np,k})}}
       p.failed=null;n++;usageBump('pendingPhotos');saveClient(c)}
     catch(e){if(aiFatal(e)){err=aiErr(e);return}p.failed=aiErr(e);bad++;saveClient(c)}
     S.ai.done++;render()}};
@@ -1059,6 +1076,12 @@ document.addEventListener('click',e=>{
   else if(a==='to-studio'){S.studioId=t.dataset.id;S.tab='pages';go('studio')}
   else if(a==='match-run'&&c)runMatch(c)
   else if(a==='match-all'&&c)runMatch(c,true)
+  else if(a==='view-page'&&c){S.viewPage=t.dataset.id;S.viewOrig=false;render()}
+  else if(a==='view-close'){S.viewPage=null;S.viewOrig=false;render()}
+  else if((a==='view-prev'||a==='view-next')&&c){const i=c.pages.findIndex(p=>p.id===S.viewPage),j=i+(a==='view-next'?1:-1);if(c.pages[j]){S.viewPage=c.pages[j].id;S.viewOrig=false;render()}}
+  else if(a==='view-orig'){S.viewOrig=!S.viewOrig;render()}
+  else if(a==='ver-use'&&c){const pg=c.pages.find(p=>p.id===S.viewPage),v=(c.versions||[]).find(x=>x.id===t.dataset.id);if(pg&&v){const old=pg.id,sv=pg.src;pg.id=uid();pg.src=v.src;v.id=uid();v.src=sv;delete pg.matchScore;delete pg.matchNote;if(c.coverPageId===old)c.coverPageId=pg.id;S.viewPage=pg.id;saveClient(c);render();toast('Swapped. The other drawing is still kept.')}}
+  else if(a==='ver-del'&&c){c.versions=(c.versions||[]).filter(v=>v.id!==t.dataset.id);saveClient(c);render()}
   else if(a==='cr-save'){const i=$('#crBal'),v=parseFloat(i&&i.value);if(!(v>=0)){toast('Type your OpenAI balance in dollars, for example 2.60.');return}const u=usage();u.snaps.push({at:new Date().toISOString(),balance:Math.round(v*100)/100,photos:u.pendingPhotos||0,checks:u.pendingChecks||0});u.pendingPhotos=0;u.pendingChecks=0;saveSettings();render();toast('Balance saved.')}
   else if(a==='cr-use'){const per=costPerPhoto();if(per==null)return;S.settings.costImages=Math.round(per*(+S.settings.usdRate||130)*22);saveSettings();render();toast('AI cost per book set to '+ksh(S.settings.costImages)+' (22 photos).')}
   else if(a==='to-pdf'){S.studioId=t.dataset.id;S.tab='export';go('studio')}
