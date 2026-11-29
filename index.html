@@ -529,41 +529,45 @@ async function matchCall(photoThumbs,pageThumb,verify){
     if(r.ok){const j=await r.json();try{return JSON.parse(j.choices[0].message.content)}catch(e){return {best:{photo:0,score:0},note:''}}}
     let m='';try{m=(await r.json()).error.message||''}catch(e){}const rate=r.status===429&&!/quota|billing|credit/i.test(m);
     if((rate||r.status>=500)&&t<3){await sleep(8000*(t+1));continue}throw {code:'http',status:r.status,msg:m}}}
-async function runMatch(c){
+const hasLink=(c,p)=>!!(p.from&&c.photos.some(h=>h.id===p.from));
+function matchTodo(c,all){return c.pages.filter(p=>all||!hasLink(c,p)||p.matchScore==null)}
+async function runMatch(c,all){
   if(!aiGet('key')){toast('Add your OpenAI key in Settings first. This check uses it.');return}
-  S.busy=true;S.match={running:true,done:0,total:c.pages.length};render();
-  try{const linked={};c.pages.forEach(p=>{if(p.from&&c.photos.some(h=>h.id===p.from))linked[p.id]=p.from});const taken=new Set(Object.values(linked));
-    const freePh=c.photos.filter(h=>!taken.has(h.id));
-    const pt={};for(const p of c.pages)pt[p.id]=await thumbOf(p.src,512);const ht={};for(const h of c.photos)ht[h.id]=await thumbOf(h.src,448);
-    const res={};let next=0,done=0;const jobs=c.pages.filter(p=>linked[p.id]||freePh.length);
+  const jobs0=matchTodo(c,all);if(!jobs0.length){toast('Every page is already checked.');return}
+  S.busy=true;S.match={running:true,done:0,total:jobs0.length,cid:c.id};render();
+  try{const taken=new Set(c.pages.filter(p=>hasLink(c,p)).map(p=>p.from));const freePh=c.photos.filter(h=>!taken.has(h.id));
+    const jobs=jobs0.filter(p=>hasLink(c,p)||freePh.length);
+    const pt={};for(const p of jobs)pt[p.id]=await thumbOf(p.src,512);const ht={};for(const h of c.photos)ht[h.id]=await thumbOf(h.src,448);
+    const res={};let next=0,done=0;
     const worker=async()=>{for(;;){const p=jobs[next++];if(!p)return;
-      try{if(linked[p.id]){const o=await matchCall([ht[linked[p.id]]],pt[p.id],true);res[p.id]={best:{photo:linked[p.id],score:+(o.best&&o.best.score)||0},note:o.note||''}}
+      try{if(hasLink(c,p)){const o=await matchCall([ht[p.from]],pt[p.id],true);res[p.id]={best:{photo:p.from,score:Math.max(0,Math.min(100,+(o.best&&o.best.score)||0))},note:o.note||''}}
       else{const o=await matchCall(freePh.map(h=>ht[h.id]),pt[p.id],false);const f=q=>{const n=q&&+q.photo;return n>=1&&n<=freePh.length?{photo:freePh[n-1].id,score:Math.max(0,Math.min(100,+q.score||0))}:null};res[p.id]={best:f(o.best),second:f(o.second),note:o.note||''}}}
-      catch(e){if(aiFatal(e))throw e;res[p.id]={best:null,note:'Could not check this one'}}
+      catch(e){if(aiFatal(e))throw e;res[p.id]=null}
       done++;if(S.match&&S.match.running){S.match.done=done;const el=$('#mprog');if(el)el.textContent='Checked '+done+' of '+S.match.total+'…'}}};
     await Promise.all([worker(),worker(),worker()]);
-    const mat={},pick={},note={};c.pages.forEach(p=>{mat[p.id]={};note[p.id]=(res[p.id]&&res[p.id].note)||'';const r=res[p.id];if(!r)return;if(r.best)mat[p.id][r.best.photo]=r.best.score;if(r.second)mat[p.id][r.second.photo]=r.second.score});
-    c.pages.forEach(p=>{if(linked[p.id])pick[p.id]=linked[p.id]});const claimed=new Set(Object.values(pick));
-    c.pages.filter(p=>!linked[p.id]&&res[p.id]&&res[p.id].best).sort((a,b)=>res[b.id].best.score-res[a.id].best.score).forEach(p=>{const r=res[p.id];let cand=[r.best,r.second].filter(x=>x&&x.score>=45&&!claimed.has(x.photo))[0];if(cand){pick[p.id]=cand.photo;claimed.add(cand.photo)}});
-    S.match={mat,pick,note,cid:c.id}}
+    let linked=0;const claimed=new Set(taken);
+    jobs.filter(p=>hasLink(c,p)&&res[p.id]).forEach(p=>{p.matchScore=res[p.id].best.score;p.matchNote=res[p.id].note});
+    jobs.filter(p=>!hasLink(c,p)&&res[p.id]&&res[p.id].best).sort((x,y)=>res[y.id].best.score-res[x.id].best.score).forEach(p=>{const r=res[p.id];const cand=[r.best,r.second].filter(q=>q&&q.score>=45&&!claimed.has(q.photo))[0];if(cand){p.from=cand.photo;p.matchScore=cand.score;p.matchNote=r.note;claimed.add(cand.photo);linked++}});
+    saveClient(c);S.match=null;S.busy=false;render();
+    const left=c.photos.filter(h=>!c.pages.some(p=>p.from===h.id)).length;
+    toast(linked?`${linked} page${linked===1?'':'s'} matched and saved. ${left} photo${left===1?'':'s'} still need${left===1?'s':''} a page.`:`Checked. ${left} photo${left===1?'':'s'} still need${left===1?'s':''} a page.`);return}
   catch(e){S.match=null;toast(aiErr(e))}
   S.busy=false;render()}
 function matchLabel(v){const p=Math.round(v);return p>=75?['good','Good match']:p>=55?['warn','Check it']:['bad','Weak match']}
 function matchPanel(c){
-  const m=S.match&&S.match.cid===c.id?S.match:S.match&&S.match.running?S.match:null;
-  const head=`<div class="row between"><h3>Match photos to pages</h3><button class="btn small primary" data-act="match-run" ${S.busy||!c.pages.length||!c.photos.length?'disabled':''}>${m&&m.mat?'Check again':'Check matches'}</button></div>`;
-  if(m&&m.running)return `<div class="panel">${head}<p class="small"><b id="mprog">Checking ${m.done||0} of ${m.total}…</b> <span class="muted">OpenAI is comparing each drawing with the photos.</span></p></div>`;
-  if(!m||!m.mat)return `<div class="panel">${head}<p class="muted small">Have photos and colouring pages from an old book? OpenAI looks at both, finds which photo each page came from, and gives a match percentage so you can see whether the drawing looks like the original. It costs a few shillings for a whole book.</p>${!c.pages.length||!c.photos.length?'<p class="small"><b>Add photos and pages first.</b></p>':''}</div>`;
-  const rows=c.pages.map((p,i)=>{const sel=m.pick[p.id]||'';const has=sel&&m.mat[p.id]&&m.mat[p.id][sel]!=null;const sc=has?m.mat[p.id][sel]:null;const [cls,txt]=sel&&has?matchLabel(sc):['bad',''];const lk=p.from&&sel===p.from;const ph=c.photos.find(h=>h.id===sel);
+  const run=S.match&&S.match.running&&S.match.cid===c.id?S.match:null;const n=matchTodo(c).length;const anyChecked=c.pages.some(p=>p.matchScore!=null);
+  const head=`<div class="row between"><h3>Match photos to pages</h3><button class="btn small primary" data-act="match-run" ${S.busy||!n||!c.photos.length?'disabled':''}>${n?'Check matches ('+n+')':'All checked'}</button></div>`;
+  if(run)return `<div class="panel">${head}<p class="small"><b id="mprog">Checked ${run.done||0} of ${run.total}…</b> <span class="muted">OpenAI is comparing each drawing with the photos. Matches are saved as it goes.</span></p></div>`;
+  if(!c.pages.length||!c.photos.length)return `<div class="panel">${head}<p class="muted small">Have photos and colouring pages from an old book? Add both here and OpenAI will find which photo each page came from, save the match and give a percentage. It costs a few shillings for a whole book.</p><p class="small"><b>Add photos and pages first.</b></p></div>`;
+  const rows=c.pages.map((p,i)=>{const sel=hasLink(c,p)?p.from:'';const has=sel&&p.matchScore!=null;const [cls,txt]=has?matchLabel(p.matchScore):['bad',''];const ph=c.photos.find(h=>h.id===sel);
     return `<div class="mrow"><div class="mth"><img alt="Page ${i+1}" src="${p.src}"></div><div class="mth">${ph?`<img alt="Photo" src="${ph.src}">`:'<span class="muted small">no photo</span>'}</div>
-      <div class="mx"><b>Page ${i+1}</b> <span class="stl ${cls==='good'?'good':cls==='bad'?'bad':'muted'}">${sel?(has?Math.round(sc)+'% · '+txt:'Chosen by you'):'No match found'}${lk?' · linked':''}</span>${m.note&&m.note[p.id]&&sel&&has?`<span class="muted small">${esc(m.note[p.id])}</span>`:''}
-      <select data-mpick="${p.id}" aria-label="Photo for page ${i+1}"><option value="">No photo</option>${c.photos.map((h,k)=>`<option value="${h.id}" ${sel===h.id?'selected':''}>Photo ${k+1}${m.mat[p.id]&&m.mat[p.id][h.id]!=null?' · '+Math.round(m.mat[p.id][h.id])+'%':''}</option>`).join('')}</select></div></div>`}).join('');
-  const used=new Set(Object.values(m.pick));const left=c.photos.filter(h=>!used.has(h.id)&&!c.pages.some(p=>p.from===h.id)).length;
-  const todo=c.pages.filter(p=>m.pick[p.id]&&p.from!==m.pick[p.id]).length;
-  return `<div class="panel">${head}<p class="muted small">75% and over is a good match. Below that, look at the two pictures yourself, and use the list under each page to choose a different photo if the guess is wrong. Match scores are the AI\\'s opinion, so treat them as a guide.</p>
+      <div class="mx"><b>Page ${i+1}</b> <span class="stl ${cls==='good'?'good':cls==='bad'?'bad':'muted'}">${sel?(has?Math.round(p.matchScore)+'% · '+txt:'Linked'):'Not matched yet'}</span>${has&&p.matchNote?`<span class="muted small">${esc(p.matchNote)}</span>`:''}
+      <select data-mpick="${p.id}" aria-label="Photo for page ${i+1}"><option value="">No photo</option>${c.photos.map((h,k)=>`<option value="${h.id}" ${sel===h.id?'selected':''}>Photo ${k+1}</option>`).join('')}</select></div></div>`}).join('');
+  const left=c.photos.filter(h=>!c.pages.some(p=>p.from===h.id)).length;
+  return `<div class="panel">${head}<p class="muted small">Matches are saved automatically and stay after you refresh. Photos that are matched count as redrawn, so they are never redrawn again. Check only looks at pages that are not matched or checked yet. 75% and over is a good match. Below that, look at the two pictures yourself, and change the photo under a page if the guess is wrong. The scores are the AI’s opinion, so treat them as a guide.</p>
     <div class="mlist">${rows}</div>
-    <div class="row"><button class="btn primary" data-act="match-apply" ${todo?'':'disabled'}>Link matched photos${todo?' ('+todo+')':''}</button></div>
-    <p class="small"><b>${left}</b> photo${left===1?' has':'s have'} no page yet. ${left?'Press \\u201cRedraw remaining photos\\u201d above to make them.':''}</p></div>`}
+    <p class="small"><b>${left}</b> photo${left===1?' has':'s have'} no page yet. ${left?'“Redraw remaining photos” will draw only those.':'Nothing left to redraw.'}</p>
+    ${anyChecked?`<div class="row"><button class="btn small" data-act="match-all" ${S.busy?'disabled':''}>Check every page again</button></div>`:''}</div>`}
 function studioPages(c){
   const rem=aiRemaining(c).length;
   return `
@@ -1028,7 +1032,7 @@ document.addEventListener('click',e=>{
   else if(a==='back-clients'){S.openId=null;render()}
   else if(a==='to-studio'){S.studioId=t.dataset.id;S.tab='pages';go('studio')}
   else if(a==='match-run'&&c)runMatch(c)
-  else if(a==='match-apply'&&c&&S.match&&S.match.pick){let n=0;c.pages.forEach(p=>{const h=S.match.pick[p.id];if(h&&p.from!==h){p.from=h;n++}});saveClient(c);S.match=null;render();toast(n+' page'+(n===1?'':'s')+' linked to their photos.')}
+  else if(a==='match-all'&&c)runMatch(c,true)
   else if(a==='to-pdf'){S.studioId=t.dataset.id;S.tab='export';go('studio')}
   else if(a==='past-client')addClient(true)
   else if(a==='clear-examples'){const ex=S.clients.filter(x=>x.example);ex.forEach(x=>Store.del('clients',x.id));S.clients=S.clients.filter(x=>!x.example);S.examples=false;Store.put('meta',{key:'examplesCleared',value:true});if(S.studioId&&!getClient(S.studioId))S.studioId=null;render();toast('Examples removed.')}
@@ -1099,7 +1103,7 @@ document.addEventListener('change',e=>{
   if(t.id==='trim'){c.trim=t.checked;saveClient(c);hydrate();return}
   if(t.id==='bdr'){c.border=t.checked;saveClient(c);hydrate();return}
   if(t.id==='coverBorder'){c.coverBorder=t.checked;saveClient(c);drawBookPreviews(c);return}
-  if(t.dataset.mpick!=null&&S.match&&S.match.pick){S.match.pick[t.dataset.mpick]=t.value;render();return}
+  if(t.dataset.mpick!=null){const p=c.pages.find(x=>x.id===t.dataset.mpick);if(p){if(t.value)p.from=t.value;else delete p.from;delete p.matchScore;delete p.matchNote;saveClient(c);render()}return}
   if(t.id==='bkPic'){c.coverPageId=t.value||null;saveClient(c);drawBookPreviews(c);return}
   if(t.id==='bkGift'){c.gift=t.checked;saveClient(c);return}
   if(t.id==='bkBack'){c.back=t.checked;saveClient(c);return}});
